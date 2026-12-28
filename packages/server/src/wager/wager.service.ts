@@ -22,7 +22,7 @@ import {
 import { DEFAULTS, PVP_SETTLEMENT_OPTIONS, PvpSettlementOptions } from '../options';
 import { WalletLinkService } from '../wallet/wallet-link.service';
 import { primaryRepository } from '../db/primary';
-import { PvpEvent } from './wager.events';
+import { PvpEvent, WagerEventCursor, WagerEventPage, listWagerEvents, nextEventTimestamp } from './wager.events';
 import { OperatorActionName, OperatorActionOutcome, WagerAudit } from './wager-audit.entity';
 import { WagerCursor, decodeCursor, encodeCursor } from './wager-cursor';
 import { SettlementKind, Wager, WagerStatus } from './wager.entity';
@@ -160,22 +160,33 @@ export class WagerService {
   constructor(
     @InjectRepository(Wager) wagers: Repository<Wager>,
     @InjectRepository(WagerAudit) audit: Repository<WagerAudit>,
-    @InjectRepository(WagerEvent) wagerEvents: Repository<WagerEvent>,
     @Inject(ESCROW_GATEWAY) private readonly escrow: EscrowGateway,
     private readonly walletLinks: WalletLinkService,
     @Inject(PVP_SETTLEMENT_OPTIONS) private readonly options: PvpSettlementOptions,
     @Optional() private readonly clock: () => number = () => Date.now(),
     @Optional() private readonly random: () => number = () => Math.random(),
+    // Last and optional so existing callers that build the service by hand keep working.
+    @Optional() @InjectRepository(WagerEvent) wagerEvents?: Repository<WagerEvent>,
   ) {
     // Every decision here reads the row it just wrote: never read a replica.
     this.wagers = primaryRepository(wagers);
     this.audit = primaryRepository(audit);
-    this.wagerEvents = primaryRepository(wagerEvents);
+    this.wagerEvents = wagerEvents ? primaryRepository(wagerEvents) : undefined;
   }
 
   private readonly wagers: Repository<Wager>;
   private readonly audit: Repository<WagerAudit>;
-  private readonly wagerEvents: Repository<WagerEvent>;
+  private readonly wagerEvents?: Repository<WagerEvent>;
+
+  /**
+   * One page of the persisted transitions of `wagerId`, oldest first. Pass the
+   * `nextCursor` of the previous page to resume; see `listWagerEvents` for the
+   * deduplication and replay contract.
+   */
+  async listEvents(wagerId: string, cursor?: WagerEventCursor, limit?: number): Promise<WagerEventPage> {
+    if (!this.wagerEvents) throw new Error('Wager events are not persisted in this configuration.');
+    return listWagerEvents(this.wagerEvents, wagerId, cursor, limit);
+  }
 
   // --- proposing and accepting --------------------------------------------
 
@@ -1267,14 +1278,19 @@ export class WagerService {
    * is the durable copy consumers can replay from.
    */
   private async emit(event: PvpEvent): Promise<void> {
-    try {
-      await this.wagerEvents.insert({
-        wagerId: event.wager.id,
-        type: event.type,
-        payload: { wager: event.wager },
-      });
-    } catch (err) {
-      this.logger.error(`Failed to persist event ${event.type}`, err as Error);
+    if (this.wagerEvents) {
+      try {
+        await this.wagerEvents.insert({
+          wagerId: event.wager.id,
+          type: event.type,
+          payload: { wager: event.wager },
+          createdAt: nextEventTimestamp(),
+        });
+      } catch (err) {
+        // The status change already committed; a consumer can still recover
+        // from the wager row, so this must not undo it.
+        this.logger.error(`Failed to persist event ${event.type} for wager ${event.wager.id}`, err as Error);
+      }
     }
     try {
       await this.options.onEvent?.(event);

@@ -39,6 +39,21 @@ import type { WagerEvent } from './wager-event.entity';
  * - **Checkpoint**: persist the cursor of the last processed event. Resuming
  *   from that cursor returns events strictly after it, in order.
  */
+let lastEventTimestamp = 0;
+
+/**
+ * Timestamp for a new `pvp_wager_events` row: wall-clock milliseconds, but
+ * strictly increasing within this process. Two transitions of one wager in the
+ * same millisecond would otherwise order by their random UUIDs, and a reader
+ * would see them out of sequence. Millisecond precision is also what a
+ * JavaScript `Date` (and so a stored cursor) can represent exactly, so
+ * resuming from a cursor never re-reads the event it points at.
+ */
+export function nextEventTimestamp(now: number = Date.now()): Date {
+  lastEventTimestamp = Math.max(now, lastEventTimestamp + 1);
+  return new Date(lastEventTimestamp);
+}
+
 export interface WagerEventCursor {
   createdAt: Date;
   id: string;
@@ -64,12 +79,9 @@ export async function listWagerEvents(
   cursor?: WagerEventCursor,
   limit = 100,
 ): Promise<WagerEventPage> {
-  const qb = repo
-    .createQueryBuilder('e')
-    .where('e.wagerId = :wagerId', { wagerId })
-    .orderBy('e.createdAt', 'ASC')
-    .addOrderBy('e.id', 'ASC')
-    .take(limit + 1);
+  // Filter first (wager, then the cursor), then order, then limit: the
+  // cursor must narrow the result before the page size cuts it.
+  const qb = repo.createQueryBuilder('e').where('e.wagerId = :wagerId', { wagerId });
 
   if (cursor) {
     qb.andWhere(
@@ -77,6 +89,8 @@ export async function listWagerEvents(
       cursor,
     );
   }
+
+  qb.orderBy('e.createdAt', 'ASC').addOrderBy('e.id', 'ASC').take(limit + 1);
 
   const rows = await qb.getMany();
   const hasMore = rows.length > limit;

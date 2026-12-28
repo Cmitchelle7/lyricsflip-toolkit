@@ -1,4 +1,4 @@
-﻿import { DynamicModule, Module, ModuleMetadata, Provider, Type } from '@nestjs/common';
+import { DynamicModule, Module, ModuleMetadata, Provider, Type } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ESCROW_GATEWAY, EscrowGateway } from './escrow/escrow.gateway';
 import { MockEscrowGateway } from './escrow/mock-escrow.gateway';
@@ -23,7 +23,7 @@ import { Sep10Redeemed } from './wallet/sep10-redeemed.entity';
 import { WalletLink } from './wallet/wallet-link.entity';
 import { WalletLinkService } from './wallet/wallet-link.service';
 /** Entities to add to the host app's TypeORM `entities`. */
-export const PVP_ENTITIES = [Wager, WagerAudit, WalletLink, MockPot, Sep10Redeemed];
+export const PVP_ENTITIES = [Wager, WagerAudit, WagerEvent, WalletLink, MockPot, Sep10Redeemed];
 
 export interface PvpSettlementAsyncOptions extends Pick<ModuleMetadata, 'imports'> {
   inject?: any[];
@@ -101,4 +101,3 @@ export class PvpSettlementModule {
     };
   }
 }
-

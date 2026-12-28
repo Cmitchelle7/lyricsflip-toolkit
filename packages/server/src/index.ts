@@ -25,6 +25,9 @@ export type {
   FailedWager,
 } from './wager/wager.service';
 export { WagerAudit } from './wager/wager-audit.entity';
+export { WagerEvent } from './wager/wager-event.entity';
+export { listWagerEvents } from './wager/wager.events';
+export type { WagerEventCursor, WagerEventPage } from './wager/wager.events';
 export type { OperatorActionName, OperatorActionOutcome } from './wager/wager-audit.entity';
 export { DEFAULT_AUDIT_PAGE_SIZE, MAX_AUDIT_PAGE_SIZE } from './wager/wager.service';
 export type { PvpEvent, PvpEventType } from './wager/wager.events';

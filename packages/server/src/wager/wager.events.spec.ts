@@ -1,5 +1,5 @@
-﻿
-import { listWagerEvents } from './wager.events';
+
+import { listWagerEvents, nextEventTimestamp } from './wager.events';
 import type { WagerEvent } from './wager-event.entity';
 
 // Minimal in-memory fake repository that mimics the TypeORM query builder
@@ -88,5 +88,17 @@ describe('listWagerEvents (LF-098)', () => {
     const first = await listWagerEvents(repo, 'w1', undefined, 2);
     const again = await listWagerEvents(repo, 'w1', undefined, 2);
     expect(again.events.map((e) => e.id)).toEqual(first.events.map((e) => e.id));
+  });
+});
+
+describe('nextEventTimestamp', () => {
+  it('is strictly increasing even when called within one millisecond', () => {
+    const stamps = Array.from({ length: 50 }, () => nextEventTimestamp(1_000).getTime());
+    for (let i = 1; i < stamps.length; i++) expect(stamps[i]).toBeGreaterThan(stamps[i - 1]);
+  });
+
+  it('follows the wall clock once it moves ahead', () => {
+    const before = nextEventTimestamp(5_000).getTime();
+    expect(nextEventTimestamp(before + 10_000).getTime()).toBe(before + 10_000);
   });
 });
